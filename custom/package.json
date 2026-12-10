@@ -9,8 +9,5 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
-  "dependencies": {
-    "dayjs": "^1.11.23"
-  }
+  "type": "commonjs"
 }
