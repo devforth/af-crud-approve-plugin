@@ -8,6 +8,9 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "homepage": "https://adminforth.dev/docs/tutorial/Plugins/CRUDApprove/",
   "repository": {
     "type": "git",
@@ -19,7 +22,7 @@
   "author": "devforth",
   "license": "ISC",
   "dependencies": {
-    "dayjs": "^1.11.11"
+    "dayjs": "^1.11.23"
   },
   "peerDependencies": {
     "adminforth": "^4.22.0"
@@ -50,10 +53,10 @@
     ]
   },
   "devDependencies": {
-    "@types/node": "^22.10.7",
-    "adminforth": "^4.22.0",
-    "semantic-release": "^24.2.1",
+    "@types/node": "^22.20.7",
+    "adminforth": "^4.28.3",
+    "semantic-release": "^25.0.9",
     "semantic-release-slack-bot": "^4.0.2",
-    "typescript": "^5.7.3"
+    "typescript": "^7.0.2"
   }
 }

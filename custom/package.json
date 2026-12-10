@@ -11,6 +11,6 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "dayjs": "^1.11.19"
+    "dayjs": "^1.11.23"
   }
 }
