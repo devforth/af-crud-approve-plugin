@@ -515,6 +515,11 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     server.endpoint({
       method: 'POST',
       path: `/plugin/crud-approve/update-status`,
+      agent: {
+        requiresHumanApproval: true,
+        idempotent: true,
+        callsExternalServices: false,
+      },
       handler: async ({ body, response, cookies, adminUser }) => {
         const { status, ...result } = await this.updateStatus({ diffId: body.diffId, approved: body.approved, adminUser, body, cookies });
         if (status) {
