@@ -82,6 +82,9 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     if (extra && extra.adminforth_plugin_crud_approve && extra.adminforth_plugin_crud_approve.callingFromApprovalPlugin) {
       return { ok: true, error: 'Approval request creation aborted to avoid infinite loop' };
     }
+    if (!user) {
+      return { ok: false, error: 'This resource needs approval, pass adminUser to asSystem()' };
+    }
     
     const recordIdFieldName = resource.columns.find((c) => c.primaryKey === true)?.name;
     const recordId = data?.[recordIdFieldName] || oldRecord?.[recordIdFieldName];
