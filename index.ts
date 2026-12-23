@@ -76,7 +76,7 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     
   createApprovalRequest = async (
     {resource, action, data, user, oldRecord, updates, extra, record}:
-    {resource: AdminForthResource, action: AllowedForReviewActionsEnum, data: Object, user: AdminUser, record?: Object, oldRecord?: Object, updates?: Object, extra?: HttpExtra}
+    {resource: AdminForthResource, action: `${AllowedForReviewActionsEnum}`, data: Object, user: AdminUser, record?: Object, oldRecord?: Object, updates?: Object, extra?: HttpExtra & Record<string, any>}
   ) => {
     //@ts-ignore
     if (extra && extra.adminforth_plugin_crud_approve && extra.adminforth_plugin_crud_approve.callingFromApprovalPlugin) {
@@ -156,7 +156,10 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
       [this.options.resourceColumns.userIdColumnName]: user.pk,
       [this.options.resourceColumns.recordIdColumnName]: recordId,
       [this.options.resourceColumns.createdAtColumnName]: createdAt,
-      [this.options.resourceColumns.extraColumnName]: extra || {},
+      [this.options.resourceColumns.extraColumnName]: {
+        ...extra, body: undefined, cookies: undefined, response: undefined,
+        headers: { ...extra?.headers, cookie: undefined, authorization: undefined },
+      },
     }
     const { error } = await this.adminforth.resource(this.diffResource.resourceId)
       .asSystem({ adminUser: user })
@@ -410,7 +413,7 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
         );
       }
       beforeSaveResp = await this.callBeforeSaveHooks(
-        resource, action as AllowedActionsEnum, diffData['newRecord'], 
+        resource, action as AllowedActionsEnum, action === AllowedActionsEnum.delete ? oldRecord ?? {} : diffData['newRecord'], 
         adminUser, diffRecord[this.options.resourceColumns.recordIdColumnName],
         diffData['newRecord'], oldRecord, this.adminforth, extra
       );
@@ -449,9 +452,6 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
           );
         } else if (action === AllowedActionsEnum.edit) {
           const newRecord = diffData['newRecord'];
-          const oldRecord = await this.adminforth.connectors[resource.dataSource].getRecordByPrimaryKey(
-            resource, diffRecord[this.options.resourceColumns.recordIdColumnName]
-          );
           afterSaveResp = await this.callAfterSaveHooks(
             resource, action as AllowedActionsEnum, newRecord, adminUser, 
             //@ts-ignore
@@ -460,10 +460,10 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
         } else if (action === AllowedActionsEnum.delete) {
           const newRecord = diffData['newRecord'];
           afterSaveResp = await this.callAfterSaveHooks(
-            resource, action as AllowedActionsEnum, newRecord, adminUser, 
+            resource, action as AllowedActionsEnum, oldRecord ?? newRecord, adminUser, 
             diffRecord[this.options.resourceColumns.recordIdColumnName],
             //@ts-ignore
-            {}, diffData['oldRecord'], this.adminforth, { body }
+            {}, oldRecord ?? diffData['oldRecord'], this.adminforth, { body }
           );
         }
 
