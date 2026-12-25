@@ -239,7 +239,7 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
       if (resp.ok === false && !resp.error) {
         const { error, redirectToRecordId } = resp;
         return {
-          error: error ?? 'Operation aborted by hook',
+          error: error == null || redirectToRecordId ? 'Operation aborted by hook' : 'Operation refused by hook',
           redirectToRecordId,
         };
       }
