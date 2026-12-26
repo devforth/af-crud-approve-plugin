@@ -6,13 +6,13 @@ Requires separate table in the database to store approvement requests.
 
 
 ```bash
-npm i @adminforth/crud-approve --save
+npm i @adminforth/crud-approve-plugin --save
 ```
 
 Create `crud_manual_approve.ts` in `resources` folder:
 
 ```ts title="./resources/crud_manual_approve.ts"
-import CRUDApprovePlugin from '@adminforth/crud-approve';
+import CRUDApprovePlugin from '@adminforth/crud-approve-plugin';
 import { AdminForthResourceInput, AdminForthDataTypes } from 'adminforth'
 ```
 
