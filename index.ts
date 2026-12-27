@@ -87,7 +87,7 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     }
     
     const recordIdFieldName = resource.columns.find((c) => c.primaryKey === true)?.name;
-    const recordId = data?.[recordIdFieldName] || oldRecord?.[recordIdFieldName];
+    const recordId = data?.[recordIdFieldName] ?? oldRecord?.[recordIdFieldName];
 
     let newRecord = {};
     const connector = this.adminforth.connectors[resource.dataSource];
@@ -524,7 +524,9 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
         callsExternalServices: false,
       },
       handler: async ({ body, response, cookies, adminUser }) => {
-        const { status, ...result } = await this.updateStatus({ diffId: body.diffId, approved: body.approved, adminUser, body, cookies });
+        // all queues share this path and the plugin of the first one answers it, so find the queue that the request belongs to
+        const plugin = this.adminforth.getPluginsByClassName<CRUDApprovePlugin>(this.className).find((p) => p.diffResource.resourceId === body.resourceId) ?? this;
+        const { status, ...result } = await plugin.updateStatus({ diffId: body.diffId, approved: body.approved, adminUser, body, cookies });
         if (status) {
           //@ts-ignore
           response.status = status;
