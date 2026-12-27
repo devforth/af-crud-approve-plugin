@@ -355,6 +355,9 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     { diffId, approved, adminUser, body, cookies }:
     { diffId: string, approved: boolean, adminUser: AdminUser, body: any, cookies: any }
   ): Promise<{ ok?: boolean, error?: string, status?: number }> => {
+    if (!['string', 'number'].includes(typeof diffId) || typeof approved !== 'boolean') {
+      return { status: 400, error: 'diffId and approved (true or false) are required' };
+    }
     const diffRecord = await this.adminforth.resource(this.diffResource.resourceId).get(
       Filters.EQ(this.options.resourceColumns.idColumnName, diffId),
     )
