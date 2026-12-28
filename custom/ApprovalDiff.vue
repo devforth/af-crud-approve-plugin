@@ -53,8 +53,8 @@ function formatValue(value) {
 
 function valueClass(value) {
   return isPlaceholder(value)
-    ? 'text-lightInputPlaceholderText dark:text-darkInputPlaceholderText'
-    : 'text-lightShowTableBodyText dark:text-darkShowTableBodyText';
+    ? 'text-text-faint'
+    : 'text-text';
 }
 
 async function sendApproveRequest(approved) {
@@ -85,12 +85,12 @@ async function sendApproveRequest(approved) {
   <div class="af-crud-approve">
     <div
       v-if="rows.length"
-      class="af-crud-approve-diff overflow-x-auto rounded-default border border-lightCardBorder dark:border-darkCardBorder"
+      class="af-crud-approve-diff overflow-x-auto rounded-default border border-border"
     >
       <!-- fixed layout with a floor width: values wrap anywhere, yet the list column can't squeeze them to a few letters -->
-      <table class="w-full min-w-[28rem] table-fixed text-sm">
+      <table class="w-full min-w-112 table-fixed text-sm">
         <thead>
-          <tr class="text-left text-xs text-lightInputIconColor dark:text-darkInputIconColor">
+          <tr class="text-left text-xs text-text-muted">
             <th class="w-[35%] px-3 py-2 font-medium">{{ $t('Field') }}</th>
             <th v-if="hasBefore" class="px-3 py-2 font-medium">{{ $t('Before') }}</th>
             <th v-if="hasAfter" class="px-3 py-2 font-medium">{{ $t('After') }}</th>
@@ -100,19 +100,19 @@ async function sendApproveRequest(approved) {
           <tr
             v-for="row in visibleRows"
             :key="row.path.join('.')"
-            class="align-top border-t border-lightShowTableBodyBorder dark:border-darkShowTableBodyBorder"
+            class="align-top border-t border-border-subtle"
           >
-            <td class="px-3 py-2 text-lightInputIconColor dark:text-darkInputIconColor">{{ row.path.join(' › ') }}</td>
+            <td class="px-3 py-2 text-text-muted">{{ row.path.join(' › ') }}</td>
             <td
               v-if="hasBefore"
-              class="af-crud-approve-before px-3 py-2 [overflow-wrap:anywhere] bg-lightDangerSoft dark:bg-darkDangerSoft"
+              class="af-crud-approve-before px-3 py-2 wrap-anywhere bg-danger-soft"
               :class="valueClass(row.before)"
             >
               {{ formatValue(row.before) }}
             </td>
             <td
               v-if="hasAfter"
-              class="af-crud-approve-after px-3 py-2 [overflow-wrap:anywhere] bg-lightSuccessSoft dark:bg-darkSuccessSoft"
+              class="af-crud-approve-after px-3 py-2 wrap-anywhere bg-success-soft"
               :class="valueClass(row.after)"
             >
               {{ formatValue(row.after) }}
@@ -121,7 +121,7 @@ async function sendApproveRequest(approved) {
         </tbody>
       </table>
     </div>
-    <p v-else class="text-lightInputPlaceholderText dark:text-darkInputPlaceholderText">
+    <p v-else class="text-text-faint">
       {{ $t('No changes to display') }}
     </p>
     <Button

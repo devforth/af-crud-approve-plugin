@@ -25,7 +25,7 @@
     "dayjs": "^1.11.23"
   },
   "peerDependencies": {
-    "adminforth": "^4.22.0"
+    "adminforth": "^5.0.0"
   },
   "release": {
     "plugins": [
