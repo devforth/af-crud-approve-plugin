@@ -241,6 +241,8 @@ Open `resources/apartments.ts` and add the helper and hooks below:
 ```ts title="./resources/apartments.ts"
 import { AdminForthDataTypes, type AdminForthResourceInput } from 'adminforth';
 //diff-add 
+import { isApprovedCall } from '@adminforth/crud-approve-plugin';
+//diff-add 
 import { crudApprovePlugin } from './crud_manual_approve.js';
 
 //diff-add 
@@ -266,11 +268,11 @@ async function sendChangeToApproval({
 //diff-add 
   // When the CRUD Approve plugin applies an already approved change,
 //diff-add 
-  // it marks the request with this flag. In that case we must not create
+  // it marks the call. In that case we must not create
 //diff-add 
   // another approval request, otherwise the operation would loop forever.
 //diff-add 
-  if (extra?.adminforth_plugin_crud_approve?.callingFromApprovalPlugin) {
+  if (isApprovedCall(extra)) {
 //diff-add 
     return { ok: true };
 //diff-add 
@@ -387,7 +389,7 @@ When a user changes a protected resource:
 5. If the reviewer rejects the request, only the request status changes to `Rejected`.
 6. If the reviewer approves the request, the plugin applies the original create/edit/delete operation and changes the request status to `Approved`.
 
-The plugin also calls the protected resource hooks while applying approved changes. Because of that, the `callingFromApprovalPlugin` guard in the example above is important.
+The plugin also calls the protected resource hooks while applying approved changes. Because of that, the `isApprovedCall` guard in the example above is important.
 
 ## Protect reviewer access
 
@@ -444,8 +446,10 @@ If your application already uses the Two-Factor Authentication plugin, you can v
 The approval request handler passes approval request data through `extra.body`. If your approval UI sends a 2FA confirmation result in `meta.confirmationResult`, you can verify it before allowing the approved operation to continue.
 
 ```ts title="./resources/apartments.ts"
+import { isApprovedCall } from '@adminforth/crud-approve-plugin';
+
 async function verifyApproval2FA({ adminUser, adminforth, extra }: any) {
-  if (!extra?.adminforth_plugin_crud_approve?.callingFromApprovalPlugin) {
+  if (!isApprovedCall(extra)) {
     return { ok: true };
   }
 
@@ -588,12 +592,16 @@ This stops the original mutation and leaves the change pending for review. Users
 Make sure `sendChangeToApproval` starts with the guard below:
 
 ```ts
-if (extra?.adminforth_plugin_crud_approve?.callingFromApprovalPlugin) {
+import { isApprovedCall } from '@adminforth/crud-approve-plugin';
+
+if (isApprovedCall(extra)) {
   return { ok: true };
 }
 ```
 
 Without this guard, the approved operation can be intercepted again by the same hook.
+
+Older hooks check `extra?.adminforth_plugin_crud_approve?.callingFromApprovalPlugin`. This still works. Use `isApprovedCall(extra)` in new and existing hooks.
 
 ### Diff viewer is not shown
 

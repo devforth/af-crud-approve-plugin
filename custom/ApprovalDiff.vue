@@ -72,10 +72,14 @@ async function sendApproveRequest(approved) {
     }
   });
   sending.value = null;
-  if (data.error && data.error !== 'Operation aborted by hook') {
+  if (!data.ok && data.error && data.error !== 'Operation aborted by hook') {
     adminforth.alert({ message: t('Error: {error}', { error: data.error }), variant: 'danger' });
   } else {
-    adminforth.alert({ message: approved ? t('Change approved') : t('Change rejected'), variant: 'success' });
+    adminforth.alert(data.ok && data.error
+      ? { message: data.error, variant: 'warning' }
+      : data.error && !data.redirectToRecordId
+      ? { message: t('A server rule stopped this save. The change may not be applied.'), variant: 'warning' }
+      : { message: approved ? t('Change approved') : t('Change rejected'), variant: 'success' });
     emit('decided');
   }
 }

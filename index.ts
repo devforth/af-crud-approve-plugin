@@ -1,4 +1,4 @@
-import { ActionCheckSource, AdminForthPlugin, AdminForthSortDirections, Filters, IAdminForthDataSourceConnectorBase, IHttpServer, suggestIfTypo } from "adminforth";
+import { ActionCheckSource, AdminForthPlugin, AdminForthSortDirections, Filters, IAdminForthDataSourceConnectorBase, IHttpServer, encodeRecordId, suggestIfTypo } from "adminforth";
 import { IAdminForth, AdminForthDataTypes, AdminForthResource, AllowedActionsEnum, HttpExtra, AdminUser } from "adminforth";
 import { AllowedForReviewActionsEnum, ApprovalStatusEnum, type PluginOptions } from './types.js';
 
@@ -7,6 +7,13 @@ import utc from "dayjs/plugin/utc.js";
 import { randomUUID } from "crypto";
 dayjs.extend(utc);
 
+// marks the calls which apply an approved change
+const APPROVED_CALL = Symbol.for('adminforth_plugin_crud_approve');
+
+/** True in a beforeSave hook that runs because the plugin applies a change that a reviewer has approved. */
+export function isApprovedCall(extra: any): boolean {
+  return extra?.[APPROVED_CALL] === true;
+}
 
 export default class CRUDApprovePlugin extends AdminForthPlugin {
   options: PluginOptions;
@@ -74,12 +81,46 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     );
   }
     
+  // files which a change puts into the columns of the upload plugins
+  private newFiles(resource: AdminForthResource, { oldRecord, newRecord }: any): { plugin: any, path: string }[] {
+    return this.adminforth.getPluginsByClassName<any>('UploadPlugin')
+      .filter((plugin) => plugin.resourceConfig.resourceId === resource.resourceId)
+      .flatMap((plugin) => {
+        const column = plugin.options.pathColumnName;
+        const oldPaths = [oldRecord?.[column]].flat();
+        return [newRecord?.[column]].flat()
+          .filter((path) => path && path !== '<hidden value after>' && !oldPaths.includes(path))
+          .map((path) => ({ plugin, path }));
+      });
+  }
+
+  // a rejected file is cleaned up, unless a record or another pending request uses it.
+  // The requester chose the path, so the records of all upload plugins are checked
+  private async releaseFiles(resource: AdminForthResource, diffData: any) {
+    const { resourceIdColumnName, statusColumnName, dataColumnName } = this.options.resourceColumns;
+    for (const { plugin, path } of this.newFiles(resource, diffData)) {
+      try {
+        const pending = await this.adminforth.resource(this.diffResource.resourceId).list([
+          Filters.EQ(resourceIdColumnName, resource.resourceId),
+          Filters.EQ(statusColumnName, ApprovalStatusEnum.pending),
+        ]);
+        const uses = await Promise.all(this.adminforth.getPluginsByClassName<any>('UploadPlugin').map((upload) =>
+          this.adminforth.resource(upload.resourceConfig.resourceId).count(Filters.LIKE(upload.options.pathColumnName, path))));
+        if (!pending.some((request) => this.newFiles(resource, request[dataColumnName]).some((file) => file.path === path))
+            && uses.every((count) => count === 0)) {
+          await plugin.markKeyForDeletion(path);
+        }
+      } catch (e) {
+        console.error(`File ${path} of a rejected request will not be cleaned up`, e);
+      }
+    }
+  }
+
   createApprovalRequest = async (
     {resource, action, data, user, oldRecord, updates, extra, record}:
     {resource: AdminForthResource, action: `${AllowedForReviewActionsEnum}`, data: Object, user: AdminUser, record?: Object, oldRecord?: Object, updates?: Object, extra?: HttpExtra & Record<string, any>}
   ) => {
-    //@ts-ignore
-    if (extra && extra.adminforth_plugin_crud_approve && extra.adminforth_plugin_crud_approve.callingFromApprovalPlugin) {
+    if (isApprovedCall(extra)) {
       return { ok: true, error: 'Approval request creation aborted to avoid infinite loop' };
     }
     if (!user) {
@@ -136,6 +177,9 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
         delete newRecord[c.name];
       }
     });
+
+    // the storage deletes a new file after a day or two unless it is marked, and a review can take longer
+    await Promise.all(this.newFiles(resource, { oldRecord, newRecord }).map(({ plugin, path }) => plugin.markKeyForNotDeletion(path)));
 
     if (action === AllowedForReviewActionsEnum.edit) {
       for (const key in oldRecord) {
@@ -212,6 +256,8 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     if (extra === undefined) {
       extra = {};
     }
+    extra[APPROVED_CALL] = true;
+    // hooks written before isApprovedCall() read this key
     //@ts-ignore
     extra.adminforth_plugin_crud_approve = {
       //@ts-ignore
@@ -263,7 +309,8 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     updates: any,
     oldRecord: any,
     adminforth: IAdminForth,
-    extra?: HttpExtra
+    extra?: HttpExtra,
+    recordWithVirtualColumns?: any
   ) => {
     let hooks = [];
     if (action === AllowedActionsEnum.create) {
@@ -278,6 +325,7 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
       const resp = await hook({
         resource,
         ...(action === AllowedActionsEnum.edit ? {} : { record }),
+        recordWithVirtualColumns,
         adminUser,
         recordId,
         adminforth: this.adminforth,
@@ -354,7 +402,7 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
   updateStatus = async (
     { diffId, approved, adminUser, body, cookies }:
     { diffId: string, approved: boolean, adminUser: AdminUser, body: any, cookies: any }
-  ): Promise<{ ok?: boolean, error?: string, status?: number }> => {
+  ): Promise<{ ok?: boolean, error?: string, status?: number, redirectToRecordId?: any }> => {
     if (!['string', 'number'].includes(typeof diffId) || typeof approved !== 'boolean') {
       return { status: 400, error: 'diffId and approved (true or false) are required' };
     }
@@ -397,6 +445,18 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
     }
 
     let beforeSaveResp;
+    // the approval resource is not editable for users, the status is plugin bookkeeping
+    const storeDecision = () => this.adminforth.resource(this.diffResource.resourceId)
+      .asSystem({
+        adminUser,
+        oldRecord: diffRecord,
+        //@ts-ignore
+        extra: { [APPROVED_CALL]: true, adminforth_plugin_crud_approve: { callingFromApprovalPlugin: true } },
+      })
+      .update(diffId, {
+        [this.options.resourceColumns.statusColumnName]: approved ? ApprovalStatusEnum.approved : ApprovalStatusEnum.rejected,
+        [this.options.resourceColumns.responserIdColumnName]: adminUser.pk,
+      });
     if (approved === true) {
       if (!targetResource) {
         return {
@@ -406,6 +466,7 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
       }
       const resource = targetResource;
       const diffData = diffRecord[this.options.resourceColumns.dataColumnName];
+      const recordWithVirtualColumns = { ...diffData['newRecord'] };
       const extra = diffRecord[this.options.resourceColumns.extraColumnName] || {};
       extra.body = body;
       extra.cookies = cookies;
@@ -443,15 +504,20 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
           console.error('Error applying approved changes:', recordUpdateResult);
           return { status: 500, error: `Failed to apply approved changes: ${recordUpdateResult.error}` };
         }
+        // stored before the afterSave hooks, so a failing hook can not leave an applied request pending for a second apply
+        const statusResult = await storeDecision();
+        if (statusResult.error) {
+          return { status: 500, error: `Changes were applied, but the request status was not stored: ${statusResult.error}` };
+        }
 
         let afterSaveResp;
         if (action === AllowedActionsEnum.create) {
           const newRecord = recordUpdateResult.createdRecord;
           afterSaveResp = await this.callAfterSaveHooks(
             resource, action as AllowedActionsEnum, newRecord, adminUser, 
-            diffRecord[this.options.resourceColumns.recordIdColumnName],
+            encodeRecordId(resource, newRecord),
             //@ts-ignore
-            newRecord, {}, this.adminforth, { body }
+            newRecord, {}, this.adminforth, { body }, recordWithVirtualColumns
           );
         } else if (action === AllowedActionsEnum.edit) {
           const newRecord = diffData['newRecord'];
@@ -470,25 +536,18 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
           );
         }
 
-        if (afterSaveResp?.error) {
-          return { status: 500, error: `Failed to apply approved changes: ${afterSaveResp.error}` };
-        }
+        // ok with an error: the request is approved and must not be repeated, only the hook failed
+        return afterSaveResp?.error
+          ? { ok: true, error: `The change was applied, but an afterSave hook failed: ${afterSaveResp.error}` }
+          : { ok: true };
       }
     }
-    // the approval resource is not editable for users, the status is plugin bookkeeping
-    const r = await this.adminforth.resource(this.diffResource.resourceId)
-      .asSystem({
-        adminUser,
-        oldRecord: diffRecord,
-        //@ts-ignore
-        extra: { adminforth_plugin_crud_approve: { callingFromApprovalPlugin: true } },
-      })
-      .update(diffId, {
-        [this.options.resourceColumns.statusColumnName]: approved ? ApprovalStatusEnum.approved : ApprovalStatusEnum.rejected,
-        [this.options.resourceColumns.responserIdColumnName]: adminUser.pk,
-      });
+    const r = await storeDecision();
     if (r.error) {
       return { status: 500, error: `Failed to update diff record status: ${r.error}` };
+    }
+    if (!approved && targetResource) {
+      await this.releaseFiles(targetResource, diffRecord[this.options.resourceColumns.dataColumnName]);
     }
     if (beforeSaveResp?.error === 'Operation aborted by hook') {
       return beforeSaveResp;
@@ -499,22 +558,30 @@ export default class CRUDApprovePlugin extends AdminForthPlugin {
   // one by one: every request runs the hooks of its own resource, a failed one does not stop the rest
   bulkUpdateStatus = async (diffIds: (string | number)[], approved: boolean, adminUser: AdminUser, cookies: any) => {
     const errors = new Set<string>();
+    const warnings = new Set<string>();
     let done = 0;
+    let stopped = 0;
     for (const diffId of diffIds) {
-      const { error } = await this.updateStatus({ diffId: `${diffId}`, approved, adminUser, body: { diffId, approved }, cookies });
-      if (error && error !== 'Operation aborted by hook') {
-        errors.add(error);
-      } else {
+      const { ok, error, redirectToRecordId } = await this.updateStatus({ diffId: `${diffId}`, approved, adminUser, body: { diffId, approved }, cookies });
+      if (!error || ok || redirectToRecordId) {
         done++;
+        if (ok && error) {
+          warnings.add(error);
+        }
+      } else if (error === 'Operation aborted by hook') {
+        stopped++;
+      } else {
+        errors.add(error);
       }
     }
     const verb = approved ? 'Approved' : 'Rejected';
-    const failed = errors.size ? ` Not ${verb.toLowerCase()}: ${[...errors].join('; ')}` : '';
+    const aborted = stopped ? ` Stopped by a server rule, the change may not be applied: ${stopped}.` : '';
+    const failed = (warnings.size ? ` ${[...warnings].join('; ')}.` : '') + (errors.size ? ` Not ${verb.toLowerCase()}: ${[...errors].join('; ')}` : '');
     // nothing changed: an error toast, the list stays; something changed: ok refreshes the list
-    if (!done) {
+    if (!done && !stopped) {
       return { ok: false, error: `${verb} 0 of ${diffIds.length}.${failed}` };
     }
-    return { ok: true, successMessage: `${verb} ${done} of ${diffIds.length}.${failed}` };
+    return { ok: true, successMessage: `${verb} ${done} of ${diffIds.length}.${aborted}${failed}` };
   }
 
   setupEndpoints(server: IHttpServer): void {
